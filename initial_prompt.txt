@@ -1,0 +1,9 @@
+I want to create a calendar application for my family. The application will be used on a touch-screen monitor in a common area of the house. Here are my requirements:
+
+1. I want a calendar display that shows what the current day is.
+2. I want to be able to add events to the calendar on specific days. Events will have a title for the event, time of the event, and duration of the event.               
+3. I want to be able to create reoccuring tasks with deadlines, like a monthly to do list. I want them to be able to be checked off if complete.
+4. I want it to connect to get real-time weather to show on the appropriate day.
+5. I want an monthly and annual summary of events and task that have been completed.                                                    
+
+I intend to run this with a PC running linux connected to a touch screen monitor. I want it to be able to have both touch screen and mouse and keyboard interface.
