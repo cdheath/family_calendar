@@ -8,7 +8,9 @@ const Calendar = {
     currentMonth: new Date().getMonth(),
     currentYear: new Date().getFullYear(),
     events: [],
+    allEvents: [],  // All events for checking multi-day spans
     weather: {},
+    eventLocationWeather: {},  // Weather cache for event locations
 
     init() {
         this.bindEvents();
@@ -70,6 +72,7 @@ const Calendar = {
     async render() {
         this.updateHeader();
         await this.loadEvents();
+        await this.loadAllEvents();
         this.renderGrid();
     },
 
@@ -93,6 +96,32 @@ const Calendar = {
             console.error('Failed to load events:', error);
             this.events = [];
         }
+    },
+
+    async loadAllEvents() {
+        // Load all events to check for multi-day events that might span into this month
+        try {
+            const response = await fetch('/api/events');
+            this.allEvents = await response.json();
+        } catch (error) {
+            console.error('Failed to load all events:', error);
+            this.allEvents = [];
+        }
+    },
+
+    getEventsForDate(dateStr) {
+        // Get events that start on this date OR multi-day events that span this date
+        return this.allEvents.filter(event => {
+            // Event starts on this date
+            if (event.date === dateStr) return true;
+
+            // Multi-day event spans this date
+            if (event.end_date && event.date <= dateStr && event.end_date >= dateStr) {
+                return true;
+            }
+
+            return false;
+        });
     },
 
     renderGrid() {
@@ -120,7 +149,7 @@ const Calendar = {
         for (let day = 1; day <= daysInMonth; day++) {
             const isToday = isCurrentMonth && day === today.getDate();
             const dateStr = this.formatDate(new Date(this.currentYear, this.currentMonth, day));
-            const dayEvents = this.events.filter(e => e.date === dateStr);
+            const dayEvents = this.getEventsForDate(dateStr);
             const dayWeather = this.weather[dateStr];
 
             const cell = this.createDayCell(day, false, isToday, dayEvents, dayWeather, dateStr);
@@ -153,15 +182,34 @@ const Calendar = {
         dayNumber.textContent = day;
         cell.appendChild(dayNumber);
 
-        // Weather
-        if (weather && !isOtherMonth) {
-            const weatherDiv = document.createElement('div');
-            weatherDiv.className = 'day-weather';
-            weatherDiv.innerHTML = `
-                <span class="weather-icon">${Weather.getWeatherIcon(weather.weather_code)}</span>
-                <span>${Math.round(weather.temp_max)}°</span>
-            `;
-            cell.appendChild(weatherDiv);
+        // Weather - check for event location weather first
+        if (!isOtherMonth && dateStr) {
+            const weatherInfo = Weather.getWeatherForDate(dateStr, events);
+
+            if (weatherInfo) {
+                if (weatherInfo.useEventLocation) {
+                    // Fetch weather for event location
+                    this.addEventLocationWeather(cell, weatherInfo, dateStr);
+                } else if (weatherInfo.weather) {
+                    // Use primary weather
+                    const weatherDiv = document.createElement('div');
+                    weatherDiv.className = 'day-weather';
+                    weatherDiv.innerHTML = `
+                        <span class="weather-icon">${Weather.getWeatherIcon(weatherInfo.weather.weather_code)}</span>
+                        <span>${Math.round(weatherInfo.weather.temp_max)}°</span>
+                    `;
+                    cell.appendChild(weatherDiv);
+                }
+            } else if (weather) {
+                // Fallback to passed weather data
+                const weatherDiv = document.createElement('div');
+                weatherDiv.className = 'day-weather';
+                weatherDiv.innerHTML = `
+                    <span class="weather-icon">${Weather.getWeatherIcon(weather.weather_code)}</span>
+                    <span>${Math.round(weather.temp_max)}°</span>
+                `;
+                cell.appendChild(weatherDiv);
+            }
         }
 
         // Events
@@ -198,6 +246,45 @@ const Calendar = {
         }
 
         return cell;
+    },
+
+    async addEventLocationWeather(cell, weatherInfo, dateStr) {
+        const location = weatherInfo.location;
+        const cacheKey = `${location.lat.toFixed(2)}_${location.lon.toFixed(2)}_${dateStr}`;
+
+        // Check cache first
+        if (this.eventLocationWeather[cacheKey]) {
+            this.renderLocationWeather(cell, this.eventLocationWeather[cacheKey], location.name);
+            return;
+        }
+
+        // Fetch weather for this location
+        const weatherData = await Weather.getWeatherForLocation(location.lat, location.lon);
+
+        if (weatherData && weatherData.forecast) {
+            const dayForecast = weatherData.forecast.find(f => f.date === dateStr);
+            if (dayForecast) {
+                this.eventLocationWeather[cacheKey] = dayForecast;
+                this.renderLocationWeather(cell, dayForecast, location.name);
+            }
+        }
+    },
+
+    renderLocationWeather(cell, forecast, locationName) {
+        const weatherDiv = document.createElement('div');
+        weatherDiv.className = 'day-weather';
+        weatherDiv.title = `Weather in ${locationName}`;
+        weatherDiv.innerHTML = `
+            <span class="weather-icon">${Weather.getWeatherIcon(forecast.weather_code)}</span>
+            <span>${Math.round(forecast.temp_max)}°</span>
+        `;
+        // Insert after day number
+        const dayNumber = cell.querySelector('.day-number');
+        if (dayNumber && dayNumber.nextSibling) {
+            cell.insertBefore(weatherDiv, dayNumber.nextSibling);
+        } else {
+            cell.appendChild(weatherDiv);
+        }
     },
 
     formatDate(date) {

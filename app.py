@@ -14,6 +14,16 @@ app = Flask(__name__)
 DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
 EVENTS_FILE = os.path.join(DATA_DIR, 'events.json')
 TASKS_FILE = os.path.join(DATA_DIR, 'tasks.json')
+SETTINGS_FILE = os.path.join(DATA_DIR, 'settings.json')
+
+# Default settings
+DEFAULT_SETTINGS = {
+    'primaryCity': {
+        'name': 'New York',
+        'lat': 40.7128,
+        'lon': -74.006
+    }
+}
 
 # Weather cache
 weather_cache = {
@@ -23,13 +33,20 @@ weather_cache = {
 }
 
 
-def load_json(filepath):
+def load_json(filepath, default=None):
     """Load data from JSON file."""
+    if default is None:
+        default = []
     try:
         with open(filepath, 'r') as f:
             return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
-        return []
+        return default
+
+
+def load_settings():
+    """Load settings from JSON file."""
+    return load_json(SETTINGS_FILE, DEFAULT_SETTINGS.copy())
 
 
 def save_json(filepath, data):
@@ -70,9 +87,11 @@ def create_event():
         'id': str(uuid.uuid4()),
         'title': data.get('title', ''),
         'date': data.get('date', ''),
+        'end_date': data.get('end_date', ''),  # For multi-day events
         'time': data.get('time', ''),
         'duration': data.get('duration', 60),
         'description': data.get('description', ''),
+        'location': data.get('location', None),  # City location with lat/lon
         'created_at': datetime.now().isoformat()
     }
 
@@ -93,9 +112,11 @@ def update_event(event_id):
             events[i].update({
                 'title': data.get('title', event['title']),
                 'date': data.get('date', event['date']),
+                'end_date': data.get('end_date', event.get('end_date', '')),
                 'time': data.get('time', event['time']),
                 'duration': data.get('duration', event['duration']),
                 'description': data.get('description', event.get('description', '')),
+                'location': data.get('location', event.get('location', None)),
                 'updated_at': datetime.now().isoformat()
             })
             save_json(EVENTS_FILE, events)
@@ -217,12 +238,69 @@ def delete_task(task_id):
     return jsonify({'success': True})
 
 
+# Settings API endpoints
+@app.route('/api/settings', methods=['GET'])
+def get_settings():
+    """Get application settings."""
+    settings = load_settings()
+    return jsonify(settings)
+
+
+@app.route('/api/settings', methods=['PUT'])
+def update_settings():
+    """Update application settings."""
+    data = request.json
+    settings = load_settings()
+
+    if 'primaryCity' in data:
+        settings['primaryCity'] = data['primaryCity']
+
+    save_json(SETTINGS_FILE, settings)
+    return jsonify(settings)
+
+
+# Geocoding API endpoint
+@app.route('/api/geocode', methods=['GET'])
+def geocode_city():
+    """Geocode a city name to coordinates using Open-Meteo geocoding API."""
+    city = request.args.get('city', '')
+    if not city:
+        return jsonify({'error': 'City name required'}), 400
+
+    try:
+        url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=5&language=en&format=json"
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+
+        results = []
+        for result in data.get('results', []):
+            results.append({
+                'name': result.get('name'),
+                'country': result.get('country', ''),
+                'admin1': result.get('admin1', ''),  # State/Province
+                'lat': result.get('latitude'),
+                'lon': result.get('longitude')
+            })
+
+        return jsonify({'results': results})
+
+    except requests.RequestException as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # Weather API endpoint
 @app.route('/api/weather', methods=['GET'])
 def get_weather():
     """Get 7-day weather forecast from Open-Meteo API."""
-    lat = request.args.get('lat', '40.7128')  # Default: New York
-    lon = request.args.get('lon', '-74.0060')
+    # Get default coordinates from settings
+    settings = load_settings()
+    primary_city = settings.get('primaryCity', DEFAULT_SETTINGS['primaryCity'])
+    default_lat = str(primary_city.get('lat', 40.7128))
+    default_lon = str(primary_city.get('lon', -74.006))
+
+    lat = request.args.get('lat', default_lat)
+    lon = request.args.get('lon', default_lon)
 
     # Check cache
     now = datetime.now()
@@ -235,6 +313,7 @@ def get_weather():
             f"https://api.open-meteo.com/v1/forecast?"
             f"latitude={lat}&longitude={lon}"
             f"&daily=temperature_2m_max,temperature_2m_min,weathercode"
+            f"&temperature_unit=fahrenheit"
             f"&timezone=auto"
         )
         response = requests.get(url, timeout=10)
@@ -361,5 +440,9 @@ if __name__ == '__main__':
     for filepath in [EVENTS_FILE, TASKS_FILE]:
         if not os.path.exists(filepath):
             save_json(filepath, [])
+
+    # Initialize settings file if it doesn't exist
+    if not os.path.exists(SETTINGS_FILE):
+        save_json(SETTINGS_FILE, DEFAULT_SETTINGS)
 
     app.run(host='0.0.0.0', port=5000, debug=True)

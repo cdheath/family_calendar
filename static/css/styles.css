@@ -637,3 +637,149 @@ form {
     padding: 40px 20px;
     color: var(--secondary-color);
 }
+
+/* Icon Button */
+.btn-icon {
+    width: 44px;
+    height: 44px;
+    padding: 10px;
+    border: none;
+    background: transparent;
+    color: var(--secondary-color);
+    cursor: pointer;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s, color 0.2s;
+}
+
+.btn-icon:hover {
+    background: var(--light-bg);
+    color: var(--primary-color);
+}
+
+.btn-icon svg {
+    width: 24px;
+    height: 24px;
+}
+
+/* Header actions */
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Form row for side-by-side fields */
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+}
+
+.form-row .form-group {
+    margin-bottom: 20px;
+}
+
+/* Form hints */
+.form-hint {
+    font-size: 0.8rem;
+    color: var(--secondary-color);
+    margin-top: 5px;
+}
+
+/* Location input */
+.location-input-wrapper {
+    position: relative;
+}
+
+.location-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: white;
+    border: 1px solid var(--border-color);
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    max-height: 200px;
+    overflow-y: auto;
+    z-index: 100;
+    display: none;
+}
+
+.location-results.active {
+    display: block;
+}
+
+.location-result-item {
+    padding: 12px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.location-result-item:last-child {
+    border-bottom: none;
+}
+
+.location-result-item:hover {
+    background: var(--light-bg);
+}
+
+.location-result-item .city-name {
+    font-weight: 500;
+}
+
+.location-result-item .city-detail {
+    font-size: 0.85rem;
+    color: var(--secondary-color);
+}
+
+/* Current city display */
+.current-city {
+    margin-top: 10px;
+    padding: 12px;
+    background: var(--light-bg);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.current-city:empty {
+    display: none;
+}
+
+.current-city .city-icon {
+    font-size: 1.2rem;
+}
+
+.current-city .city-info {
+    flex: 1;
+}
+
+.current-city .city-name {
+    font-weight: 500;
+}
+
+.current-city .city-coords {
+    font-size: 0.8rem;
+    color: var(--secondary-color);
+}
+
+/* Settings content */
+.settings-content {
+    padding: 20px;
+}
+
+.settings-content .form-group {
+    margin-bottom: 0;
+}
+
+/* Responsive form row */
+@media (max-width: 500px) {
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+}

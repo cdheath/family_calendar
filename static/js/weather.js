@@ -4,49 +4,106 @@
  */
 
 const Weather = {
-    data: null,
+    primaryWeather: null,
+    locationWeather: {},  // Cache for different locations
     lastFetch: null,
     cacheDuration: 30 * 60 * 1000, // 30 minutes in milliseconds
 
     init() {
-        this.fetchWeather();
+        // Wait for settings to load first
+        setTimeout(() => this.fetchWeather(), 500);
+    },
+
+    clearCache() {
+        this.primaryWeather = null;
+        this.locationWeather = {};
+        this.lastFetch = null;
     },
 
     async fetchWeather() {
-        // Check cache
-        if (this.data && this.lastFetch && (Date.now() - this.lastFetch) < this.cacheDuration) {
-            Calendar.setWeather(this.data);
+        // Check cache for primary weather
+        if (this.primaryWeather && this.lastFetch && (Date.now() - this.lastFetch) < this.cacheDuration) {
+            Calendar.setWeather(this.primaryWeather);
             return;
         }
 
-        // Try to get user's location
-        if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                (position) => this.loadWeather(position.coords.latitude, position.coords.longitude),
-                () => this.loadWeather(), // Use default location on error
-                { timeout: 5000 }
-            );
-        } else {
-            this.loadWeather(); // Use default location
-        }
+        // Use primary city from settings
+        const primaryCity = Settings.getPrimaryCity();
+        await this.loadWeather(primaryCity.lat, primaryCity.lon);
     },
 
-    async loadWeather(lat = null, lon = null) {
+    async loadWeather(lat, lon) {
         try {
-            let url = '/api/weather';
-            if (lat && lon) {
-                url += `?lat=${lat}&lon=${lon}`;
-            }
-
+            const url = `/api/weather?lat=${lat}&lon=${lon}`;
             const response = await fetch(url);
+
             if (response.ok) {
-                this.data = await response.json();
+                this.primaryWeather = await response.json();
                 this.lastFetch = Date.now();
-                Calendar.setWeather(this.data);
+                Calendar.setWeather(this.primaryWeather);
             }
         } catch (error) {
             console.error('Failed to fetch weather:', error);
         }
+    },
+
+    async getWeatherForLocation(lat, lon) {
+        const cacheKey = `${lat.toFixed(2)}_${lon.toFixed(2)}`;
+
+        // Check location cache
+        if (this.locationWeather[cacheKey]) {
+            return this.locationWeather[cacheKey];
+        }
+
+        try {
+            const url = `/api/weather?lat=${lat}&lon=${lon}`;
+            const response = await fetch(url);
+
+            if (response.ok) {
+                const data = await response.json();
+                this.locationWeather[cacheKey] = data;
+                return data;
+            }
+        } catch (error) {
+            console.error('Failed to fetch location weather:', error);
+        }
+
+        return null;
+    },
+
+    getWeatherForDate(dateStr, events = []) {
+        // Check if there's a multi-day event with a location for this date
+        const eventWithLocation = events.find(event => {
+            if (!event.location) return false;
+
+            // Check if this is a multi-day event covering this date
+            const startDate = event.date;
+            const endDate = event.end_date || event.date;
+
+            return dateStr >= startDate && dateStr <= endDate;
+        });
+
+        if (eventWithLocation && eventWithLocation.location) {
+            // Return location info so calendar can fetch weather for it
+            return {
+                useEventLocation: true,
+                location: eventWithLocation.location,
+                eventTitle: eventWithLocation.title
+            };
+        }
+
+        // Use primary weather
+        if (this.primaryWeather && this.primaryWeather.forecast) {
+            const dayForecast = this.primaryWeather.forecast.find(f => f.date === dateStr);
+            if (dayForecast) {
+                return {
+                    useEventLocation: false,
+                    weather: dayForecast
+                };
+            }
+        }
+
+        return null;
     },
 
     getWeatherIcon(code) {

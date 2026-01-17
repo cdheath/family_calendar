@@ -6,6 +6,7 @@
 const Events = {
     currentDate: null,
     currentEvents: [],
+    searchTimeout: null,
 
     init() {
         this.bindEvents();
@@ -44,6 +45,66 @@ const Events = {
                 }
             });
         });
+
+        // Location search for events
+        const locationInput = document.getElementById('eventLocation');
+        locationInput.addEventListener('input', () => {
+            clearTimeout(this.searchTimeout);
+            this.searchTimeout = setTimeout(() => {
+                this.searchLocation(locationInput.value);
+            }, 300);
+        });
+
+        // Clear location data when input is cleared
+        locationInput.addEventListener('change', () => {
+            if (!locationInput.value) {
+                document.getElementById('eventLocationData').value = '';
+            }
+        });
+    },
+
+    async searchLocation(query) {
+        const container = document.getElementById('locationResults');
+
+        if (!query || query.length < 2) {
+            container.classList.remove('active');
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/geocode?city=${encodeURIComponent(query)}`);
+            const data = await response.json();
+
+            if (data.results && data.results.length > 0) {
+                container.innerHTML = data.results.map(city => `
+                    <div class="location-result-item" data-city='${JSON.stringify(city)}'>
+                        <div class="city-name">${this.escapeHtml(city.name)}</div>
+                        <div class="city-detail">${this.escapeHtml([city.admin1, city.country].filter(Boolean).join(', '))}</div>
+                    </div>
+                `).join('');
+
+                container.querySelectorAll('.location-result-item').forEach(item => {
+                    item.addEventListener('click', () => {
+                        const cityData = JSON.parse(item.dataset.city);
+                        document.getElementById('eventLocation').value = cityData.name;
+                        document.getElementById('eventLocationData').value = JSON.stringify({
+                            name: cityData.name,
+                            lat: cityData.lat,
+                            lon: cityData.lon
+                        });
+                        container.classList.remove('active');
+                    });
+                });
+
+                container.classList.add('active');
+            } else {
+                container.innerHTML = '<div class="location-result-item"><div class="city-detail">No results found</div></div>';
+                container.classList.add('active');
+            }
+        } catch (error) {
+            console.error('Failed to search locations:', error);
+            container.classList.remove('active');
+        }
     },
 
     showDayEvents(dateStr, events) {
@@ -68,6 +129,7 @@ const Events = {
                     <div class="event-info">
                         <h4>${this.escapeHtml(event.title)}</h4>
                         <p>${event.time ? this.formatTime(event.time) : 'All day'}${event.duration ? ` - ${event.duration} min` : ''}</p>
+                        ${event.location ? `<p>📍 ${this.escapeHtml(event.location.name)}</p>` : ''}
                         ${event.description ? `<p>${this.escapeHtml(event.description)}</p>` : ''}
                     </div>
                 </div>
@@ -101,7 +163,10 @@ const Events = {
 
         document.getElementById('eventId').value = '';
         document.getElementById('eventDate').value = dateStr || Calendar.formatDate(new Date());
+        document.getElementById('eventEndDate').value = '';
         document.getElementById('eventDuration').value = '60';
+        document.getElementById('eventLocation').value = '';
+        document.getElementById('eventLocationData').value = '';
 
         modal.classList.add('active');
     },
@@ -117,21 +182,44 @@ const Events = {
         document.getElementById('eventId').value = event.id;
         document.getElementById('eventTitle').value = event.title;
         document.getElementById('eventDate').value = event.date;
+        document.getElementById('eventEndDate').value = event.end_date || '';
         document.getElementById('eventTime').value = event.time || '';
         document.getElementById('eventDuration').value = event.duration || 60;
         document.getElementById('eventDescription').value = event.description || '';
+
+        // Handle location
+        if (event.location) {
+            document.getElementById('eventLocation').value = event.location.name || '';
+            document.getElementById('eventLocationData').value = JSON.stringify(event.location);
+        } else {
+            document.getElementById('eventLocation').value = '';
+            document.getElementById('eventLocationData').value = '';
+        }
 
         modal.classList.add('active');
     },
 
     async saveEvent() {
         const id = document.getElementById('eventId').value;
+        const locationDataStr = document.getElementById('eventLocationData').value;
+        let location = null;
+
+        if (locationDataStr) {
+            try {
+                location = JSON.parse(locationDataStr);
+            } catch (e) {
+                console.error('Invalid location data:', e);
+            }
+        }
+
         const eventData = {
             title: document.getElementById('eventTitle').value.trim(),
             date: document.getElementById('eventDate').value,
+            end_date: document.getElementById('eventEndDate').value || '',
             time: document.getElementById('eventTime').value,
             duration: parseInt(document.getElementById('eventDuration').value) || 60,
-            description: document.getElementById('eventDescription').value.trim()
+            description: document.getElementById('eventDescription').value.trim(),
+            location: location
         };
 
         if (!eventData.title || !eventData.date) {
